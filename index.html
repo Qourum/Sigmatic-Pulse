@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="ka">
+<head>
+    <meta charset="UTF-8">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="theme-color" content="#0f172a">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sigmatic Live Dashboard</title>
+    
+    <link rel="manifest" href="manifest.json">
+    
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+
+            --bg-dark: #0f172a;
+            --card-bg: #1e293b;
+            --text-main: #f8fafc;
+            --text-muted: #94a3b8;
+            --accent: #38bdf8;
+            --green: #10b981;
+            --red: #ef4444;
+            --yellow: #f59e0b;
+            --border: #334155;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-dark);
+            color: var(--text-main);
+            margin: 0;
+            padding: 15px;
+        }
+
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+            padding-bottom: 15px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .title-group h1 { margin: 0; font-size: 20px; color: var(--accent); }
+        .title-group p { margin: 5px 0 0 0; font-size: 12px; color: var(--text-muted); }
+
+        .status-badge {
+            background-color: rgba(16, 185, 129, 0.2);
+            color: var(--green);
+            padding: 6px 10px;
+            border-radius: 20px;
+            font-size: 11px;
+            font-weight: bold;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        
+        .pulse-dot {
+            width: 8px;
+            height: 8px;
+            background-color: var(--green);
+            border-radius: 50%;
+            animation: pulse 1.5s infinite;
+        }
+
+        @keyframes pulse {
+            0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
+            70% { transform: scale(1); box-shadow: 0 0 0 6px rgba(16, 185, 129, 0); }
+            100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+        }
+
+        .charts-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(100%, 1fr)); 
+            gap: 20px;
+        }
+        
+        @media (min-width: 1024px) {
+            .charts-grid { grid-template-columns: repeat(2, 1fr); } 
+        }
+
+        .chart-card {
+            background-color: var(--card-bg);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 15px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+        }
+
+        .chart-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            margin-bottom: 15px;
+        }
+
+        .chart-title { font-size: 16px; font-weight: bold; color: var(--text-main); }
+        .chart-stats { font-size: 11px; color: var(--text-muted); background: rgba(0,0,0,0.2); padding: 4px 8px; border-radius: 4px; text-align: right;}
+
+        /* ★ დაცვა უსასრულო გაწელვისგან (min-height: 0) ★ */
+        .card-body {
+            display: flex;
+            flex-direction: row;
+            gap: 15px;
+            height: 250px;
+            min-height: 0; 
+        }
+
+        .main-chart-container {
+            flex: 2;
+            min-width: 0;
+            min-height: 0;
+            position: relative;
+            border-right: 1px dashed var(--border);
+            padding-right: 10px;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .side-chart-container {
+            flex: 1;
+            min-width: 0;
+            min-height: 0;
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .canvas-box {
+            position: relative;
+            width: 100%;
+            flex: 1;
+            min-height: 0;
+        }
+
+        .side-title {
+            font-size: 10px;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin-bottom: 5px;
+            text-align: center;
+            height: 15px;
+        }
+
+        @media (max-width: 768px) {
+            .card-body {
+                flex-direction: column; 
+                height: 440px; 
+            }
+            .main-chart-container {
+                flex: 1;
+                border-right: none;
+                border-bottom: 1px dashed var(--border);
+                padding-right: 0;
+                padding-bottom: 15px;
+            }
+            .side-chart-container {
+                flex: 1;
+                padding-top: 15px;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <div class="title-group">
+            <h1>Sigmatic Live</h1>
+            <p id="lastUpdateText">ბოლო განახლება: იტვირთება...</p>
+        </div>
+        <div class="status-badge">
+            <div class="pulse-dot"></div>
+            LIVE
+        </div>
+    </div>
+
+    <div class="charts-grid" id="chartsContainer"></div>
+
+    <script>
+                       const GOOGLE_APP_URL = "https://script.google.com/macros/s/AKfycbxDRV1Nm5ctZ81neZ15e-xHdXCIiEi5JBkTRjC8t5iDtiEhi4L6W2FhI9BoY3cigkEM_w/exec";
+
+        const defaultBalloons = [
+            { id: "-980-", type: "num", nom: 48, pTol: 0.1, mTol: -0.1 },
+            { id: "-690-", type: "num", nom: 5.5, pTol: 0.018, mTol: 0 },
+            { id: "-770-", type: "num", nom: 5.5, pTol: 0.018, mTol: 0 },
+            { id: "-850-", type: "num", nom: 5.5, pTol: 0.18, mTol: 0 },
+            { id: "-740-", type: "num", nom: 5.5, pTol: 0.18, mTol: 0 },
+            { id: "-970-", type: "num", nom: 5, pTol: 0.018, mTol: 0 },
+            { id: "-1010-", type: "num", nom: 1.3, pTol: 0.1, mTol: 0 },
+            { id: "-1030-", type: "num", nom: 6.5, pTol: 0.1, mTol: 0 },
+            { id: "Rz A4", type: "num", nom: 0, pTol: 8, mTol: 0 },
+            { id: "Rz C4", type: "num", nom: 0, pTol: 16, mTol: 0 },
+            { id: "-1170-", type: "ok", nom: 0, pTol: 0.1, mTol: -0.1 },
+            { id: "-950-", type: "ok", nom: 0, pTol: 0.1, mTol: -0.1 },
+            { id: "-1040-", type: "ok", nom: 0, pTol: 0.1, mTol: -0.1 },
+            { id: "⌭ Cylindricity #1", type: "num", nom: 0, pTol: 0.05, mTol: 0 }
+        ];
+
+        let chartInstances = {}; 
+
+        // ★ განახლებული პლაგინი: წრის შუაში ოპერატორის სახელი და ბოლო შეყვანილი მნიშვნელობა ★
+        const centerTextPlugin = {
+            id: 'centerText',
+            afterDraw: (chart, args, options) => {
+                if (!options || !options.op) return;
+                const ctx = chart.ctx;
+                ctx.save();
+                
+                let cx = chart.scales.r ? chart.scales.r.xCenter : chart.width / 2;
+                let cy = chart.scales.r ? chart.scales.r.yCenter : chart.height / 2;
+                
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                
+                // 1. ოპერატორის სახელი (ლურჯად)
+                ctx.fillStyle = '#38bdf8'; 
+                ctx.font = 'bold 11px sans-serif';
+                ctx.fillText(options.op, cx, cy - 10);
+                
+                // 2. რა მნიშვნელობა ჩაწერა (ფერად, სტატუსის მიხედვით)
+                ctx.fillStyle = options.color || '#f8fafc'; 
+                ctx.font = 'bold 16px sans-serif';
+                ctx.fillText(options.val, cx, cy + 8);
+                
+                ctx.restore();
+            }
+        };
+        Chart.register(centerTextPlugin);
+
+        async function fetchLiveStats() {
+            try {
+                let noCacheUrl = GOOGLE_APP_URL + "?action=read&t=" + new Date().getTime();
+                let response = await fetch(noCacheUrl);
+                let data = await response.json();
+                
+                if (data && data.length > 1) {
+                    processAndRender(data);
+                    let now = new Date();
+                    document.getElementById('lastUpdateText').innerText = 
+                        `განახლდა: ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`;
+                }
+            } catch (error) {
+                console.error("Cloud Error:", error);
+            }
+        }
+
+        function processAndRender(data) {
+            let headers = data[0];
+            let rows = data.slice(1).filter(r => r[0] && r[1]); 
+
+            for(let i = 2; i < headers.length; i++) {
+                let balloonId = headers[i];
+                let bDef = defaultBalloons.find(b => b.id === balloonId) || {type: 'num', nom: 0, pTol: 0.1, mTol: -0.1}; 
+
+                let labels = []; 
+                let plotData = []; 
+                let pointColors = []; 
+                let operators = []; 
+                let rawValues = []; // ★ ვინახავთ ზუსტად იმ ტექსტს/ციფრს, რაც ექსელშია
+                
+                let okCount = 0;
+                let nokCount = 0;
+
+                rows.forEach(row => {
+                    let val = row[i];
+                    if(val !== "" && val !== null && val !== undefined && val !== "-") {
+                        let timeLabel = row[0].split(' ')[1] || row[0];
+                        labels.push(timeLabel); 
+                        operators.push(row[1]); 
+                        rawValues.push(val); // ვინახავთ შეყვანილ მნიშვნელობას
+
+                        let valStr = String(val).trim().toUpperCase();
+                        let yVal;
+                        let color = '#10b981'; 
+                        let isOk = true;
+
+                        if (valStr === 'OK') {
+                            yVal = bDef.nom;
+                            isOk = true;
+                        } else if (valStr === 'NOK') {
+                            let maxTol = Math.abs(bDef.pTol) > 0 ? Math.abs(bDef.pTol) : 1;
+                            yVal = bDef.nom + (maxTol * 1.5); 
+                            color = '#ef4444'; 
+                            isOk = false;
+                        } else {
+                            yVal = parseFloat(val);
+                            if (!isNaN(yVal)) {
+                                let upper = bDef.nom + bDef.pTol;
+                                let lower = bDef.nom + bDef.mTol;
+                                let dev = yVal - bDef.nom;
+
+                                if (yVal > upper || yVal < lower) {
+                                    color = '#ef4444'; 
+                                    isOk = false; 
+                                } else if (Math.abs(dev) >= Math.abs(bDef.pTol)*0.8 || Math.abs(dev) >= Math.abs(bDef.mTol)*0.8) {
+                                    color = '#f59e0b'; 
+                                    isOk = true; 
+                                }
+                            } else {
+                                yVal = bDef.nom;
+                                color = '#ef4444';
+                                isOk = false;
+                            }
+                        }
+
+                        if (isOk) okCount++;
+                        else nokCount++;
+
+                        plotData.push(yVal);
+                        pointColors.push(color);
+                    }
+                });
+
+                if(plotData.length > 0) {
+                    updateOrCreateChart(balloonId, labels, plotData, pointColors, operators, rawValues, bDef, okCount, nokCount);
+                }
+            }
+        }
+
+        function updateOrCreateChart(id, labels, dataPoints, pointColors, operators, rawValues, bDef, okCount, nokCount) {
+            
+            // ★ ვიღებთ ბოლო ოპერატორს, ბოლო მნიშვნელობას და მის ფერს
+            let lastOperator = operators[operators.length - 1] || "Unknown";
+            let lastRawValue = rawValues[rawValues.length - 1] || "";
+            let lastColor = pointColors[pointColors.length - 1] || '#f8fafc';
+
+            if (!document.getElementById(`card_${id}`)) {
+                const container = document.getElementById('chartsContainer');
+                const card = document.createElement('div');
+                card.className = 'chart-card';
+                card.id = `card_${id}`;
+                
+                let limitText = bDef.type === 'ok' ? 'OK / NOK' : `Nom: ${bDef.nom} | +${bDef.pTol} / ${bDef.mTol}`;
+                let sideChartTitle = bDef.type === 'ok' ? 'Pass / Fail' : `LIVE ${id}`;
+
+                card.innerHTML = `
+                    <div class="chart-header">
+                        <div class="chart-title">Balloon ${id}</div>
+                        <div class="chart-stats">${limitText}</div>
+                    </div>
+                    <div class="card-body">
+                        <div class="main-chart-container">
+                            <div class="canvas-box"><canvas id="line_${id}"></canvas></div>
+                        </div>
+                        <div class="side-chart-container">
+                            <div class="side-title">${sideChartTitle}</div>
+                            <div class="canvas-box"><canvas id="side_${id}"></canvas></div>
+                        </div>
+                    </div>
+                `;
+                container.appendChild(card);
+            }
+
+            // 1. LINE CHART
+            if (chartInstances[id + '_line']) {
+                chartInstances[id + '_line'].data.labels = labels;
+                chartInstances[id + '_line'].data.datasets[0].data = dataPoints;
+                chartInstances[id + '_line'].data.datasets[0].pointBackgroundColor = pointColors;
+                chartInstances[id + '_line'].data.datasets[0].pointBorderColor = pointColors;
+                chartInstances[id + '_line'].update('none');
+            } else {
+                const ctxLine = document.getElementById(`line_${id}`).getContext('2d');
+                chartInstances[id + '_line'] = new Chart(ctxLine, {
+                    type: 'line',
+                    data: {
+                        labels: labels,
+                        datasets: [{
+                            data: dataPoints,
+                            borderColor: 'rgba(56, 189, 248, 0.4)',
+                            backgroundColor: 'rgba(56, 189, 248, 0.05)',
+                            borderWidth: 2,
+                            pointBackgroundColor: pointColors,
+                            pointBorderColor: pointColors,
+                            pointRadius: 4,
+                            fill: true,
+                            tension: 0.3
+                        }]
+                    },
+                    options: {
+                        responsive: true, maintainAspectRatio: false,
+                        plugins: { legend: { display: false } },
+                        scales: {
+                            x: { grid: { color: 'rgba(51, 65, 85, 0.5)' }, ticks: { color: '#94a3b8', maxRotation: 45 } },
+                            y: { 
+                                grid: { color: 'rgba(51, 65, 85, 0.5)' }, 
+                                ticks: { color: '#94a3b8' },
+                                suggestedMin: bDef.nom + (bDef.mTol * 1.5),
+                                suggestedMax: bDef.nom + (bDef.pTol * 1.5)
+                            }
+                        }
+                    }
+                });
+            }
+
+            // 2. SIDE CHART
+            if (bDef.type === 'num') {
+                let last5PlotData = dataPoints.slice(-5);
+                let last5Colors = pointColors.slice(-5);
+                
+                while(last5PlotData.length < 5) { last5PlotData.unshift(bDef.nom); last5Colors.unshift('#334155'); }
+
+                const hexToRgba = (hex, alpha) => {
+                    if(!hex || hex.length < 7) return `rgba(51, 65, 85, ${alpha})`;
+                    let r = parseInt(hex.slice(1, 3), 16), g = parseInt(hex.slice(3, 5), 16), b = parseInt(hex.slice(5, 7), 16);
+                    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+                };
+
+                let newDatasets = [{
+                    data: Array(36).fill(bDef.nom),
+                    borderColor: 'rgba(255, 255, 255, 0.8)',
+                    borderDash: [3, 3],
+                    borderWidth: 1.5,
+                    fill: false,
+                    pointRadius: 0
+                }];
+
+                let opacities = [0.03, 0.06, 0.1, 0.2, 1.0];
+                let lineWidths = [1, 1, 1, 1.5, 3];
+
+                last5PlotData.forEach((val, index) => {
+                    let isLive = index === 4;
+                    newDatasets.push({
+                        data: Array(36).fill(val),
+                        borderColor: hexToRgba(last5Colors[index], opacities[index]),
+                        backgroundColor: isLive ? hexToRgba(last5Colors[index], 0.15) : 'transparent',
+                        borderWidth: lineWidths[index],
+                        fill: isLive,
+                        pointRadius: 0
+                    });
+                });
+
+                let maxDev = 0;
+                last5PlotData.forEach(v => {
+                    let dev = Math.abs(v - bDef.nom);
+                    if (dev > maxDev) maxDev = dev;
+                });
+                
+                let maxTol = Math.max(Math.abs(bDef.pTol), Math.abs(bDef.mTol));
+                if (maxTol === 0) maxTol = 0.1;
+                
+                let baseRadius = Math.max(maxTol * 1.5, maxDev * 1.2); 
+                let staticMinScale = bDef.nom - baseRadius;
+                let staticMaxScale = bDef.nom + baseRadius;
+
+                if (chartInstances[id + '_side']) {
+                    chartInstances[id + '_side'].data.datasets = newDatasets;
+                    chartInstances[id + '_side'].options.scales.r.min = staticMinScale;
+                    chartInstances[id + '_side'].options.scales.r.max = staticMaxScale;
+                    // ★ ვაახლებთ მნიშვნელობას, ფერს და ოპერატორს
+                    chartInstances[id + '_side'].options.plugins.centerText.op = lastOperator;
+                    chartInstances[id + '_side'].options.plugins.centerText.val = lastRawValue;
+                    chartInstances[id + '_side'].options.plugins.centerText.color = lastColor;
+                    chartInstances[id + '_side'].update('none');
+                } else {
+                    const ctxSide = document.getElementById(`side_${id}`).getContext('2d');
+                    chartInstances[id + '_side'] = new Chart(ctxSide, {
+                        type: 'radar',
+                        data: { labels: Array(36).fill(''), datasets: newDatasets },
+                        options: {
+                            responsive: true, maintainAspectRatio: false,
+                            plugins: { 
+                                legend: { display: false }, 
+                                tooltip: { enabled: false },
+                                centerText: { op: lastOperator, val: lastRawValue, color: lastColor } // ★ ვაწვდით ინფორმაციას
+                            },
+                            scales: {
+                                r: {
+                                    angleLines: { display: false },
+                                    grid: { circular: true, color: 'rgba(51, 65, 85, 0.3)' },
+                                    pointLabels: { display: false },
+                                    ticks: { display: false },
+                                    min: staticMinScale, 
+                                    max: staticMaxScale
+                                }
+                            }
+                        }
+                    });
+                }
+            } else {
+                if (chartInstances[id + '_side']) {
+                    chartInstances[id + '_side'].data.datasets[0].data = [okCount, nokCount];
+                    // ★ ვაახლებთ მრგვალ გრაფიკზეც
+                    chartInstances[id + '_side'].options.plugins.centerText.op = lastOperator;
+                    chartInstances[id + '_side'].options.plugins.centerText.val = lastRawValue;
+                    chartInstances[id + '_side'].options.plugins.centerText.color = lastColor;
+                    chartInstances[id + '_side'].update('none');
+                } else {
+                    const ctxSide = document.getElementById(`side_${id}`).getContext('2d');
+                    chartInstances[id + '_side'] = new Chart(ctxSide, {
+                        type: 'doughnut',
+                        data: {
+                            labels: ['OK', 'NOK'],
+                            datasets: [{
+                                data: [okCount, nokCount],
+                                backgroundColor: ['#10b981', '#ef4444'],
+                                borderColor: '#1e293b',
+                                borderWidth: 2
+                            }]
+                        },
+                        options: {
+                            responsive: true, maintainAspectRatio: false,
+                            cutout: '70%',
+                            plugins: { 
+                                legend: { position: 'bottom', labels: {color: '#94a3b8', boxWidth: 10, font: {size: 10}} },
+                                centerText: { op: lastOperator, val: lastRawValue, color: lastColor } // ★ ვაწვდით ინფორმაციას
+                            }
+                        }
+                    });
+                }
+            }
+        }
+
+        fetchLiveStats();
+        setInterval(fetchLiveStats, 10000); 
+
+
+    </script>
+</body>
+</html>
